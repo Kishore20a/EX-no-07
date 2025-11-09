@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Loan Eligibility Checker</title>
+  <style>
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background: #ad810a;
+      padding: 32px;
+      box-sizing: border-box;
+    }
+    .card {
+      max-width: 680px;
+      margin: 0 auto;
+      background: #0fc668;
+      padding: 24px;
+      border-radius: 8px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.06);
+    }
+    h1 { margin: 0 0 16px; font-size: 20px; }
+    .row {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    label {
+      display:block;
+      font-size: 13px;
+      margin-bottom:6px;
+    }
+    input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #5316aa;
+      border-radius: 6px;
+      font-size: 14px;
+      box-sizing: border-box;
+    }
+    .col { flex: 1 1 220px; min-width: 180px; }
+    .full { width: 100%; }
+    button {
+      background: #1f6feb;
+      color: white;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 15px;
+      margin-top: 8px;
+    }
+    .result {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+    .ok { background: #e6ffed; color: #05662b; border: 1px solid #b3f0c9; }
+    .bad { background: #ffecec; color: #8b1a1a; border: 1px solid #f1b3b3; }
+    ul.reasons { margin:8px 0 0 18px; }
+    small.hint { color:#666; display:block; margin-top:6px; font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="card" role="main" aria-labelledby="title">
+    <h1 id="title">Loan Eligibility Checker</h1>
+
+    <div class="row">
+      <div class="col full">
+        <label for="name">Name</label>
+        <input id="name" type="text" placeholder="Full name" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col">
+        <label for="age">Age</label>
+        <input id="age" type="number" min="0" placeholder="e.g. 30" />
+      </div>
+
+      <div class="col">
+        <label for="salary">Monthly Salary (₹)</label>
+        <input id="salary" type="number" min="0" step="0.01" placeholder="e.g. 30000" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col">
+        <label for="existing">Existing EMI / Debts (monthly) (₹)</label>
+        <input id="existing" type="number" min="0" step="0.01" placeholder="e.g. 5000" />
+        <small class="hint">Enter all current monthly obligations (EMIs, cards, other loans)</small>
+      </div>
+
+      <div class="col">
+        <label for="loan">Loan Amount Requested (₹)</label>
+        <input id="loan" type="number" min="0" step="0.01" placeholder="e.g. 200000" />
+        <small class="hint">Requested loan must be ≤ 10 × Monthly Salary to pass this rule</small>
+      </div>
+    </div>
+
+    <button id="checkBtn">Check Loan Eligibility</button>
+
+    <div id="output" aria-live="polite"></div>
+  </div>
+
+  <script>
+    (function () {
+      const nameEl = document.getElementById('name');
+      const ageEl = document.getElementById('age');
+      const salaryEl = document.getElementById('salary');
+      const existingEl = document.getElementById('existing');
+      const loanEl = document.getElementById('loan');
+      const out = document.getElementById('output');
+      const btn = document.getElementById('checkBtn');
+
+      // Assumption: Proposed EMI for the requested loan is computed using a 5-year (60 months) repayment period.
+      // ProposedEMI = LoanAmountRequested / 60
+      const MONTHS_FOR_EMI = 60;
+
+      function clearOutput() {
+        out.innerHTML = '';
+        out.className = '';
+      }
+
+      function showResult(eligible, dti, reasons) {
+        clearOutput();
+        const div = document.createElement('div');
+        div.className = 'result ' + (eligible ? 'ok' : 'bad');
+
+        if (eligible) {
+          div.textContent = `Eligible — Congratulations! DTI: ${dti.toFixed(2)}%`;
+        } else {
+          const title = document.createElement('div');
+          title.textContent = `Not Eligible — DTI: ${dti.toFixed(2)}%`;
+          div.appendChild(title);
+
+          if (reasons && reasons.length) {
+            const ul = document.createElement('ul');
+            ul.className = 'reasons';
+            reasons.forEach(r => {
+              const li = document.createElement('li');
+              li.textContent = r;
+              ul.appendChild(li);
+            });
+            div.appendChild(ul);
+          }
+        }
+
+        out.appendChild(div);
+      }
+
+      function validateInputs(name, age, salary, existing, loan) {
+        const errors = [];
+
+        if (!name || !name.trim()) errors.push('Name is required.');
+        if (!Number.isFinite(age) || age === '') errors.push('Age is required.');
+        if (age <= 0) errors.push('Age must be a positive number.');
+        if (!Number.isFinite(salary) || salary === '') errors.push('Monthly Salary is required.');
+        if (salary <= 0) errors.push('Monthly Salary must be greater than 0.');
+        if (!Number.isFinite(existing) || existing === '') errors.push('Existing EMI/Debts is required.');
+        if (existing < 0) errors.push('Existing EMI/Debts cannot be negative.');
+        if (!Number.isFinite(loan) || loan === '') errors.push('Loan Amount Requested is required.');
+        if (loan <= 0) errors.push('Loan Amount Requested must be greater than 0.');
+
+        return errors;
+      }
+
+      btn.addEventListener('click', function () {
+        clearOutput();
+
+        // Parse inputs carefully (digit-by-digit style: convert strings to numbers reliably)
+        const name = String(nameEl.value || '').trim();
+        const age = Number(ageEl.value === '' ? NaN : Number(ageEl.value));
+        const salary = Number(salaryEl.value === '' ? NaN : Number(salaryEl.value));
+        const existing = Number(existingEl.value === '' ? NaN : Number(existingEl.value));
+        const loan = Number(loanEl.value === '' ? NaN : Number(loanEl.value));
+
+        // Basic validation
+        const inputErrors = validateInputs(name, age, salary, existing, loan);
+        if (inputErrors.length) {
+          out.className = 'result bad';
+          out.innerHTML = '<div class="result bad"><strong>Validation errors:</strong><ul class="reasons">' +
+            inputErrors.map(e => `<li>${e}</li>`).join('') + '</ul></div>';
+          return;
+        }
+
+        const reasons = [];
+
+        // Rule: Age between 21 and 60
+        if (age < 21 || age > 60) {
+          reasons.push('Age must be between 21 and 60.');
+        }
+
+        // Rule: Requested loan ≤ 10 × Monthly Salary
+        if (loan > 10 * salary) {
+          reasons.push('Requested loan amount exceeds 10 × Monthly Salary.');
+        }
+
+        // Compute ProposedEMI using the assumption (loan / MONTHS_FOR_EMI)
+        const proposedEMI = loan / MONTHS_FOR_EMI;
+
+        // Compute DTI = (ExistingEMI + ProposedEMI) / MonthlySalary × 100
+        // Compute carefully with Number arithmetic
+        const dti = ((existing + proposedEMI) / salary) * 100;
+
+        // Rule: DTI should not exceed 60%
+        if (dti > 60) {
+          reasons.push('Debt-to-Income Ratio (DTI) exceeds 60%.');
+        }
+
+        const eligible = reasons.length === 0;
+
+        showResult(eligible, dti, reasons);
+      });
+    })();
+  </script>
+</body>
+</html>
